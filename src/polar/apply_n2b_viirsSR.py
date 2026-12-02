@@ -14,7 +14,7 @@ SurfReflect_M7, SurfReflect_M8, SurfReflect_M10, SurfReflect_M11
 
 This script:
 1. Reads VIIRS SR multiband GeoTIFF mosaics
-2. Detects product from filename
+2. Selects the product and regression from the --product argument
 3. Extracts required bands from BAND_NAMES tag
 4. Converts scaled uint16 reflectance to 0-1 and applies the regression
 5. Saves single-band broadband albedo GeoTIFFs as uint16, scaled by 10000
@@ -79,26 +79,11 @@ SCALE = 0.0001
 NODATA = 65535
 
 
-def detect_product_from_filename(imname):
-    """Infer VIIRS product from filename tokens."""
-    parts = imname.split("_")
-    if len(parts) < 5:
-        return None
-    product = parts[2]
-    if product in MODEL_BY_PRODUCT:
-        return product
-    return None
-
-
-def apply_n2b_to_file(file_path, output_root, expected_epsg):
+def apply_n2b_to_file(file_path, output_root, expected_epsg, product):
     """Apply narrow-to-broadband regression to one VIIRS SR mosaic file."""
     imname = os.path.basename(file_path)
 
     try:
-        product = detect_product_from_filename(imname)
-        if product is None:
-            return imname, False, "Unable to detect product from filename"
-
         model = MODEL_BY_PRODUCT[product]
         intercept = model["intercept"]
         coefficients = model["coefficients"]
@@ -189,9 +174,13 @@ def parse_args():
         help="Polar region: arctic (EPSG:3413) or antarctica (EPSG:3031).",
     )
     parser.add_argument(
+        "--product", required=True, choices=list(MODEL_BY_PRODUCT),
+        help="VIIRS SR product to process and regression model to apply.",
+    )
+    parser.add_argument(
         "--input-root",
         default="/data_3/shunan_2/AU/hsa500m/VIIRS_SR_mosaics",
-        help="Input root containing product subfolders.",
+        help="Input root containing the selected product subfolder.",
     )
     parser.add_argument(
         "--output-root",
@@ -208,10 +197,11 @@ def main():
     args = parse_args()
     sr_mosaic_root = args.input_root
     output_root = args.output_root
-    sr_files = sorted(glob.glob(os.path.join(sr_mosaic_root, "*", "VIIRS_SR_*.tif")))
+    product_dir = os.path.join(sr_mosaic_root, args.product)
+    sr_files = sorted(glob.glob(os.path.join(product_dir, "VIIRS_SR_*.tif")))
 
     if len(sr_files) == 0:
-        print(f"No VIIRS SR mosaic files found in {sr_mosaic_root}, exiting.")
+        print(f"No VIIRS SR mosaic files found in {product_dir}, exiting.")
         return
 
     print(f"Found {len(sr_files)} VIIRS SR mosaic files to process with {args.workers} workers.\n")
@@ -220,7 +210,8 @@ def main():
     with ProcessPoolExecutor(max_workers=args.workers) as executor:
         futures = {
             executor.submit(
-                apply_n2b_to_file, fpath, output_root, REGION_EPSG[args.region]
+                apply_n2b_to_file, fpath, output_root, REGION_EPSG[args.region],
+                args.product,
             ): fpath
             for fpath in sr_files
         }

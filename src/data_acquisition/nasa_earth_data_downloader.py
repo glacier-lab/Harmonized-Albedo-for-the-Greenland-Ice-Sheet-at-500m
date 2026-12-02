@@ -255,8 +255,8 @@ def _get_granule_filenames(granule) -> list[str]:
 	return filenames
 
 
-def _get_granule_size_bytes(granule, filename: str) -> Optional[int]:
-	"""Return an exact byte size for a granule file when UMM metadata provides one."""
+def _find_archive_item(granule, filename: str) -> Optional[dict]:
+	"""Return the UMM archive record describing `filename`, if it can be identified."""
 	umm = _get_granule_umm(granule)
 	archive_info = _safe_get(umm, "DataGranule", "ArchiveAndDistributionInformation")
 	if not isinstance(archive_info, list):
@@ -265,39 +265,51 @@ def _get_granule_size_bytes(granule, filename: str) -> Optional[int]:
 	archive_items = [item for item in archive_info if isinstance(item, dict)]
 	for item in archive_items:
 		name = item.get("Name")
-		if name is None or str(name) != filename:
-			continue
-		return _parse_size_in_bytes(item)
+		if name is not None and str(name) == filename:
+			return item
 
-	filenames = _get_granule_filenames(granule)
 	unmatched_items = [
 		item
 		for item in archive_items
 		if not item.get("Name") or str(item["Name"]).strip().lower() == "not provided"
 	]
-	if len(filenames) == 1 and len(unmatched_items) == 1:
-		return _parse_size_in_bytes(unmatched_items[0])
+	if len(_get_granule_filenames(granule)) == 1 and len(unmatched_items) == 1:
+		return unmatched_items[0]
 	return None
 
 
-def _parse_size_in_bytes(item: dict) -> Optional[int]:
-	"""Parse a byte count from one UMM archive record."""
+def _size_matches(granule, local_file: Path) -> Optional[bool]:
+	"""Compare a local file with UMM metadata; None when the size cannot be verified.
+
+	SizeInBytes is compared exactly. A rounded Size/SizeUnit is only approximate
+	(and MB may mean 10**6 or 2**20 bytes), so it is accepted within 2% of either.
+	"""
+	item = _find_archive_item(granule, local_file.name)
+	if item is None:
+		return None
+	local_size = local_file.stat().st_size
+
 	size_bytes = item.get("SizeInBytes")
 	if size_bytes is not None:
 		try:
-			return int(float(size_bytes))
+			return local_size == int(float(size_bytes))
 		except (TypeError, ValueError):
 			return None
 
 	size = item.get("Size")
 	unit = str(item.get("SizeUnit", "")).strip().upper()
-	factor = SIZE_UNIT_FACTORS.get(unit)
-	if size is not None and factor is not None:
-		try:
-			return int(round(float(size) * factor))
-		except (TypeError, ValueError):
-			return None
-	return None
+	binary_factor = SIZE_UNIT_FACTORS.get(unit)
+	if size is None or binary_factor is None:
+		return None
+	try:
+		size = float(size)
+	except (TypeError, ValueError):
+		return None
+	decimal_factor = 1000 ** (binary_factor.bit_length() // 10)
+	return any(
+		abs(local_size - size * factor) <= 0.02 * size * factor + 1024
+		for factor in (binary_factor, decimal_factor)
+	)
 
 
 def _get_local_files(granule, output_dir: Path) -> list[Path]:
@@ -314,8 +326,7 @@ def _is_complete(granule, output_dir: Path) -> bool:
 	for local_file in local_files:
 		if not local_file.exists():
 			return False
-		remote_size = _get_granule_size_bytes(granule, local_file.name)
-		if remote_size is not None and local_file.stat().st_size != remote_size:
+		if _size_matches(granule, local_file) is False:
 			return False
 	return True
 
@@ -325,8 +336,7 @@ def _remove_incomplete(granule, output_dir: Path) -> None:
 	for local_file in _get_local_files(granule, output_dir):
 		if not local_file.exists():
 			continue
-		remote_size = _get_granule_size_bytes(granule, local_file.name)
-		if remote_size is not None and local_file.stat().st_size != remote_size:
+		if _size_matches(granule, local_file) is False:
 			print(f"  Removing incomplete file: {local_file.name}")
 			local_file.unlink()
 
@@ -374,8 +384,7 @@ def download_with_retries(
 				for local_file in _get_local_files(granule, output_dir):
 					if local_file in preexisting or not local_file.exists():
 						continue
-					remote_size = _get_granule_size_bytes(granule, local_file.name)
-					if remote_size is None or local_file.stat().st_size != remote_size:
+					if _size_matches(granule, local_file) is not True:
 						print(f"  Removing unverified partial file: {local_file.name}")
 						local_file.unlink()
 
