@@ -107,14 +107,14 @@ for i, station in enumerate(stations):
     sns.scatterplot(data=dfvj143ma3, x='time', y='albedo_viirs_vj143ma3_bluesky', label='VJ143MA3', color='#5a3918', marker='d', alpha=0.7, ax=ax)
     sns.scatterplot(data=dfvnp43ma3, x='time', y='albedo_viirs_vnp43ma3_bluesky', label='VNP43MA3', color='#d5ac4a', marker='d', alpha=0.7, ax=ax)
     # carra and hsa500m gapfilled
-    sns.scatterplot(data=dfcarra,    x='time', y='albedo_carra',                  label='CARRA',    color='#c0c0c0', marker='s', alpha=0.7, ax=ax)
+    sns.scatterplot(data=dfcarra,    x='time', y='albedo_carra',                  label='CARRA',    color='#c0c0c0', edgecolor='#333333', marker='s', alpha=0.7, ax=ax)
     sns.scatterplot(data=dfhsa500m,  x='time', y='albedo_hsa500m_gapfilled',      label='HSA500m',  color='#c52018', marker='X', alpha=1, ax=ax)
 
-    # ax.text(0.01, 0.97, f"{subplot_labels[i]}) {station}", transform=ax.transAxes,
-    #         ha='left', va='top', fontsize=14, fontweight='bold')
+    ax.text(-0.09, 0.9, f"{subplot_labels[i]})", transform=ax.transAxes,
+            ha='left', va='bottom', clip_on=False)
     ax.set_ylabel('Albedo')
     ax.set_xlabel('')
-    ax.set_ylim(0.2, 1.0)
+    ax.set_ylim(0.2, 1.00)
     ax.set_xlim(pd.to_datetime(date_start)+timedelta(days=-1), pd.to_datetime(date_end)+timedelta(days=1))
     legend = ax.get_legend()
     if legend:
@@ -132,7 +132,7 @@ for i, station in enumerate(stations):
         r, p = stats.pearsonr(merged['albedo'], merged['albedo_hsa500m_gapfilled'])
         print(f"{station:<8} {len(merged):>4}  {bias:>7.4f}  {rmse:>7.4f}  {r:>7.4f}  {p:>10.4e}")
         stats_text = (
-            f"{subplot_labels[i]}) {station}:\n"
+            f"{station}:\n"
             f"N = {len(merged)}\n"
             f"Bias = {bias:.3f}\n"
             f"RMSE = {rmse:.3f}\n"

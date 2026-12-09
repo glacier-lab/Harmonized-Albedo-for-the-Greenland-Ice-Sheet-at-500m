@@ -109,7 +109,7 @@ def panel_label(index):
 
 def label_panel(ax, index, station):
     ax.text(
-        0.02, 0.05, f"({panel_label(index)}) {station}",
+        0.02, 0.05, f"{panel_label(index)}) {station}",
         transform=ax.transAxes, ha="left", va="bottom",
         bbox=dict(facecolor="white", alpha=0.75, edgecolor="none"),
     )

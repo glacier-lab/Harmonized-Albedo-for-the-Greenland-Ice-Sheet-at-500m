@@ -142,7 +142,7 @@ def create_overall_regression_plot(df, sensor_name):
     cb = plt.colorbar(binplot, ax=ax)
     cb.set_label(r'$\log_{10}(\mathrm{Count}+1)$')
     sns.regplot(ax=ax, data=df, x='albedo_rs', y='albedo_aws', 
-                scatter=False, color='red', label=f'Regression (R²={metrics["r_squared"]:.3f})')
+                scatter=False, color='#E69F00', label=f'Regression (R²={metrics["r_squared"]:.3f})')
     
     # Add 1:1 reference line
     ax.plot([0, 1], [0, 1], '--', color='gray', alpha=0.8, label='1:1 line')

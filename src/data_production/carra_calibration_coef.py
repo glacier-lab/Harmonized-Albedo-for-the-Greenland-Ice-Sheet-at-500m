@@ -139,7 +139,7 @@ print(results)
 
 #%%
 fig, ax = plt.subplots(figsize=(8,7))
-ax.plot(np.array([0,1]), results.slope * np.array([0,1]) + results.intercept, color='red') # ols regression etm+ vs oli
+ax.plot(np.array([0,1]), results.slope * np.array([0,1]) + results.intercept, color='#E69F00') # ols regression etm+ vs oli
 ax.plot([0, 1], [0, 1], '--', color='gray', alpha=0.8, label='1:1 line')
 ax.set_xlim(0, 1)
 ax.set_ylim(0, 1)
@@ -153,7 +153,7 @@ df.viz.heatmap(
     )
 ax.axvline(CALIBRATION_CAP, color='gray', alpha=0.8)
 # add text annotation for the calibration cap
-ax.text(CALIBRATION_CAP + 0.02, 0.0, f"Calibration Cap: {CALIBRATION_CAP}", color='gray', alpha=0.8, rotation=90, va='bottom')
+# ax.text(CALIBRATION_CAP + 0.02, 0.0, f"Calibration Cap: {CALIBRATION_CAP}", color='gray', alpha=0.8, rotation=90, va='bottom')
 ax.set_aspect('equal')
 ax.set(xlabel="Downscaled CARRA Albedo 500m", ylabel="Harmonized Satellite Albedo 500m")
 fig.savefig("/data/shunan/github/Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m/print/carra_hsa_calibration_training.png", dpi=300)
@@ -197,7 +197,7 @@ print(results_with_full_selection)
 
 # %%
 fig, ax = plt.subplots(figsize=(8,7))
-ax.plot(np.array([0,1]), results.slope * np.array([0,1]) + results.intercept, color='red', label='Regression with calibration cap') # rma regression
+ax.plot(np.array([0,1]), results.slope * np.array([0,1]) + results.intercept, color='#E69F00', label='Regression with calibration cap') # rma regression
 ax.plot(np.array([0,1]), results_with_full_selection.slope * np.array([0,1]) + results_with_full_selection.intercept, color='black', label='Regression with full dataset') # rma regression with full selection
 ax.plot([0, 1], [0, 1], '--', color='gray', alpha=0.8, label='1:1 line')
 ax.set_xlim(0, 1)

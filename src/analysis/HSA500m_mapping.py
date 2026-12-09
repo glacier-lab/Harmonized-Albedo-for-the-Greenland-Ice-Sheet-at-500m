@@ -47,7 +47,7 @@ impath_vnp09gaSR = "/data_3/shunan_2/AU/hsa500m/VIIRS_SR_mosaics/VNP09GA/VIIRS_S
 df_imfiles = pd.DataFrame({
     "dataset": ["MOD10A1", "MYD10A1","VNP09GA_SR", "VJ109GA_SR", "VJ209GA_SR", "SICE", "GCOM-C", "MCD43A3", "VNP43A3", "VJ143MA3", "CARRA", "HSA500m"],
     "impath": [impath_mod10a1, impath_myd10a1, impath_vnp09gaSR, impath_vj109gaSR, impath_vj209gaSR, impath_sice, impath_gcomc, impath_mcd43a3, impath_vnp43a3, impath_vj143ma3, impath_carra, impath_hsa],
-    "subplot_label": ["(a) MOD10A1", "(b) MYD10A1", "(c) VNP09GA_SR", "(d) VJ109GA_SR", "(e) VJ209GA_SR", "(f) SICE", "(g) GCOM-C", "(h) MCD43A3", "(i) VNP43A3", "(j) VJ143MA3", "(k) CARRA", "(l) HSA500m"]
+    "subplot_label": ["a) MOD10A1", "b) MYD10A1", "c) VNP09GA_SR", "d) VJ109GA_SR", "e) VJ209GA_SR", "f) SICE", "g) GCOM-C", "h) MCD43A3", "i) VNP43A3", "j) VJ143MA3", "k) CARRA", "l) HSA500m"]
 })
 
 # Custom color palette  ref: https://gist.github.com/jscarto/6cc7f547bb7d5d9acda51e5c15256b01
@@ -155,7 +155,7 @@ for idx_i, row in enumerate(df_imfiles.itertuples(index=False)):
                 cbar.locator = MaxNLocator(integer=True)
                 cbar.update_ticks()
             cbar.set_label("QA Band")
-            axes[idx_i+1].set_title("(m) HSA500m QA Band", y=1.02, pad=4)
+            axes[idx_i+1].set_title("m) HSA500m QA Band", y=1.02, pad=4)
             axes[idx_i+1].axis("off")
             axes[idx_i+2].axis("off")  # hide the last subplot
             axes[idx_i+3].axis("off")  # hide the last subplot
@@ -244,7 +244,7 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
     mk_tau[mk_pvalue >= 0.05] = np.nan
     sens_slope_per_year[mk_pvalue >= 0.05] = np.nan
 
-    gray_basemap = getattr(ctx.providers, "CartoDB").get("PositronNoLabels")
+    context_basemap = getattr(ctx.providers, "Esri").get("WorldStreetMap")
 
     def add_scalebar(ax):
         ax.add_artist(
@@ -258,7 +258,7 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
                 color="black",
             )
         )
-#%%
+
     show(
         linear_slope_per_year,
         transform=transform,
@@ -267,7 +267,7 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
         vmin=trend_limits["linear_slope_per_year"][0],
         vmax=trend_limits["linear_slope_per_year"][1],
     )
-    ctx.add_basemap(axes_row[0], crs=crs, source=gray_basemap, attribution=False)
+    ctx.add_basemap(axes_row[0], crs=crs, source=context_basemap, attribution="Esri, TomTom, Garmin, FAO, NOAA, USGS, \n© OpenStreetMap contributors, and the \nGIS User Community")
     show(
         linear_slope_per_year,
         transform=transform,
@@ -283,7 +283,7 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
     )
     sm.set_array([])
     cbar_ls = fig_trend.colorbar(sm, ax=axes_row[0], orientation="vertical", format="%.3f")
-    cbar_ls.set_label(r"Linear Trend $yr^{-1}$ (p<0.05)")
+    cbar_ls.set_label(r"Linear Trend $a^{-1}$ (p<0.05)")
     add_scalebar(axes_row[0])
     axes_row[0].axis("off")
 
@@ -295,7 +295,7 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
         vmin=trend_limits["mk_tau"][0],
         vmax=trend_limits["mk_tau"][1],
     )
-    ctx.add_basemap(axes_row[1], crs=crs, source=gray_basemap, attribution=False)
+    ctx.add_basemap(axes_row[1], crs=crs, source=context_basemap, attribution="Esri, TomTom, Garmin, FAO, NOAA, USGS, \n© OpenStreetMap contributors, and the \nGIS User Community")
     show(
         mk_tau,
         transform=transform,
@@ -323,7 +323,7 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
         vmin=trend_limits["sens_slope_per_year"][0],
         vmax=trend_limits["sens_slope_per_year"][1],
     )
-    ctx.add_basemap(axes_row[2], crs=crs, source=gray_basemap, attribution=False)
+    ctx.add_basemap(axes_row[2], crs=crs, source=context_basemap, attribution="Esri, TomTom, Garmin, FAO, NOAA, USGS, \n© OpenStreetMap contributors, and the \nGIS User Community")
     show(
         sens_slope_per_year,
         transform=transform,
@@ -339,7 +339,7 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
     )
     sm.set_array([])
     cbar_sens = fig_trend.colorbar(sm, ax=axes_row[2], orientation="vertical", format="%.3f")
-    cbar_sens.set_label(r"Sen's Slope $yr^{-1}$ (p<0.05)")
+    cbar_sens.set_label(r"Sen's Slope $a^{-1}$ (p<0.05)")
     add_scalebar(axes_row[2])
     axes_row[2].axis("off")
 
@@ -370,9 +370,9 @@ for key in ["linear_slope_per_year", "mk_tau", "sens_slope_per_year"]:
 
 for row_index, trend_data in enumerate([trend_data_all_months, trend_data_mjjas]):
     if row_index == 0:
-        row_labels = ("(a)", "(b)", "(c)")
+        row_labels = ("a)", "b)", "c)")
     else:
-        row_labels = ("(d)", "(e)", "(f)")
+        row_labels = ("d)", "e)", "f)")
     plot_trend_row(fig_trend, axes_trend[row_index], trend_data, row_labels)
 
 # Add row labels at figure level so they remain visible when map axes are off.
@@ -387,17 +387,17 @@ fig_trend.savefig("/data/shunan/github/Harmonized-Albedo-for-the-Greenland-Ice-S
 # -----------------------------------------------------------------------------
 period_trend_configs = [
     {
-        "label": "(a)",
+        "label": "a)",
         "title": "JJA 2000-2012",
         "path": "/data_3/shunan_2/AU/hsa500m/trend/hsa500m_trend_monthly_JJA_2000_2012.tif",
     },
     {
-        "label": "(b)",
+        "label": "b)",
         "title": "JJA 2013-2025",
         "path": "/data_3/shunan_2/AU/hsa500m/trend/hsa500m_trend_monthly_JJA_2013_2025.tif",
     },
     {
-        "label": "(c)",
+        "label": "c)",
         "title": "JJA 2000-2025",
         "path": "/data_3/shunan_2/AU/hsa500m/trend/hsa500m_trend_monthly_JJA_2000_2025.tif",
     }
@@ -422,14 +422,14 @@ for cfg in period_trend_configs:
 
 period_abs_max = float(max(np.nanmax(np.abs(s)) for s in period_slopes))
 period_cmap = getattr(cmo.cm, "balance_r")
-period_basemap = getattr(getattr(ctx.providers, "Esri"), "WorldGrayCanvas")
+period_basemap = getattr(getattr(ctx.providers, "Esri"), "WorldStreetMap")
 
 fig_period, axes_period = plt.subplots(1, 3, figsize=(12, 7))
 fig_period.subplots_adjust(left=0.03, right=0.92, top=0.96, bottom=0.04, wspace=0.08)
 
 for ax, cfg, slope, transform, crs in zip(axes_period, period_trend_configs, period_slopes, period_transforms, period_crs):
     show(slope, transform=transform, ax=ax, cmap=period_cmap, vmin=-period_abs_max, vmax=period_abs_max)
-    ctx.add_basemap(ax, crs=crs, source=period_basemap, attribution="Sources: Esri, HERE, Garmin, INCREMENT P, \n© OpenStreetMap contributors, and the GIS User Community")
+    ctx.add_basemap(ax, crs=crs, source=period_basemap, attribution="Esri, TomTom, Garmin, FAO, NOAA, USGS, \n© OpenStreetMap contributors, and the GIS User Community")
     show(slope, transform=transform, ax=ax, cmap=period_cmap, vmin=-period_abs_max, vmax=period_abs_max, alpha=0.88)
     ax.add_artist(ScaleBar(dx=1.0, units="m", fixed_value=300, fixed_units="km", location="lower right", frameon=False, color="black"))
     ax.axis("off")
@@ -439,7 +439,7 @@ for ax, cfg, slope, transform, crs in zip(axes_period, period_trend_configs, per
 sm = plt.cm.ScalarMappable(cmap=period_cmap, norm=colors.Normalize(vmin=-period_abs_max, vmax=period_abs_max))
 sm.set_array([])
 cbar_period = fig_period.colorbar(sm, ax=axes_period, orientation="vertical", fraction=0.03, pad=0.02, format="%.3f")
-cbar_period.set_label(r"Linear Trend $yr^{-1}$ (p<0.05)")
+cbar_period.set_label(r"Linear Trend $a^{-1}$ (p<0.05)")
 
 fig_period.savefig("/data/shunan/github/Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m/print/trends_JJA.png", dpi=300, bbox_inches="tight")
 fig_period.savefig("/data/shunan/github/Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m/print/trends_JJA.pdf", dpi=300, bbox_inches="tight")

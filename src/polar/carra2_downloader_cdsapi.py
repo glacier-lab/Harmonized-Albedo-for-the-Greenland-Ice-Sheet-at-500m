@@ -16,7 +16,7 @@ Path(output_dir).mkdir(parents=True, exist_ok=True)
 
 
 # Generate all years, months, and days covered by the request
-years = [str(year) for year in range(2000, 2026)]
+years = [str(year) for year in range(2018, 2026)]
 months = [f"{month:02d}" for month in range(1, 13)]
 
 client = cdsapi.Client()
