@@ -92,6 +92,13 @@ ax_ts.set_ylabel("Percentage")
 # ax_ts.set_title("a) Daily Data Source Fractions Over Time")
 ax_ts.set_xlabel("")
 ax_ts.set_xlim(df_plot["date"].min(), df_plot["date"].max())
+ax_ts.xaxis.set_major_locator(mdates.YearLocator())
+ax_ts.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+ax_ts.tick_params(
+	axis="both", which="major", bottom=True, left=True,
+	direction="out", color="k",
+)
+ax_ts.tick_params(axis="x", labelrotation=45)
 ax_ts.set_ylim(0, 1)
 ax_ts.yaxis.set_major_formatter(PercentFormatter(xmax=1.0, decimals=0))
 
@@ -147,6 +154,10 @@ ax_bar.set_xticklabels(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", 
 ax_bar.set_ylim(0, 1)
 ax_bar.set_xlim(1, 12)
 ax_bar.yaxis.set_major_formatter(PercentFormatter(xmax=1.0, decimals=0))
+ax_bar.tick_params(
+	axis="both", which="major", bottom=True, left=True,
+	direction="out", color="k",
+) #length=6, width=1.2, 
 
 
 # add text labels to the topleft of each subplot
