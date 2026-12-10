@@ -27,8 +27,11 @@ AWS_PATH, including AWS metadata and the HSA500m scenario.
 import os
 from itertools import combinations
 
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import Normalize
+from matplotlib.ticker import MaxNLocator
 import matplotlib.pyplot as plt
-import cmcrameri as cmc
+import cmcrameri.cm as cmc
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
@@ -41,8 +44,8 @@ HSA_PATH = os.path.join(POINT2PIX_DIR, 'point2pix_hsa500m_gapfilled.csv')
 OUTPUT_DIR = '/data/shunan/github/Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m/print'
 OUTPUT_NAME = 'albedo_evaluation_HSA500M_test_only'
 UNCERTAINTY_METRIC = 'bias'  # 'bias', 'rmse', or 'mae'
-LATITUDE_BIN_WIDTH = 1.0  # degrees
-ELEVATION_BIN_WIDTH = 100.0  # meters
+LATITUDE_BIN_WIDTH = 2.0  # degrees
+ELEVATION_BIN_WIDTH = 150.0  # meters
 
 RS_FILES = {
     'mod10': 'point2pix_mod10a1.csv',
@@ -181,6 +184,10 @@ def add_uncertainty_panels(fig, df, metric):
         for column, width, _ in panels
     ]
     labels = {'bias': 'Bias (HSA500m − AWS)', 'rmse': 'RMSE', 'mae': 'MAE'}
+    cmap = cmc.nuuk
+    count_norm = Normalize(
+        vmin=0, vmax=max(summary['n'].max() for summary in summaries)
+    )
 
     fig.set_size_inches(14, 11)
     fig.axes[0].set_position([0.06, 0.18, 0.36, 0.68])
@@ -198,13 +205,19 @@ def add_uncertainty_panels(fig, df, metric):
     overall.text(0, 1.02, 'a)', transform=overall.transAxes, va='bottom', )
 
     for i, ((column, width, xlabel), summary) in enumerate(zip(panels, summaries)):
-        ax = fig.add_axes([0.60, 0.72 - i * 0.29, 0.36, 0.19])
-        ax.scatter(summary.index, summary['value'], color='#E69F00', zorder=3)
-        with_std = summary['std'].notna()
-        if with_std.any():
-            ax.errorbar(summary.index[with_std], summary.loc[with_std, 'value'],
-                        yerr=summary.loc[with_std, 'std'], fmt='none',
-                        ecolor='#E69F00', capsize=3, linewidth=1)
+        ax = fig.add_axes([0.60, 0.72 - i * 0.29, 0.33, 0.19])
+        for x, value, std, count in zip(
+            summary.index, summary['value'], summary['std'], summary['n']
+        ):
+            if np.isfinite(std):
+                ax.errorbar(
+                    x, value, yerr=std, fmt='none',
+                    ecolor=cmap(count_norm(count)), capsize=3, linewidth=1,
+                )
+        ax.scatter(
+            summary.index, summary['value'], c=summary['n'],
+            cmap=cmap, norm=count_norm, zorder=3,
+        )
         if metric == 'bias':
             ax.axhline(0, color='gray', linestyle='--', linewidth=1)
         ax.set_xlabel(xlabel)
@@ -218,6 +231,13 @@ def add_uncertainty_panels(fig, df, metric):
         print(f"\n{column} summary ({metric}; bin centers for spatial panels):")
         print(summary.to_string())
         print(f"Observations omitted from {column} panel: {len(df) - summary['n'].sum()}")
+
+    count_mappable = ScalarMappable(norm=count_norm, cmap=cmap)
+    count_mappable.set_array([])
+    count_ax = fig.add_axes([0.95, 0.14, 0.015, 0.77])
+    colorbar = fig.colorbar(count_mappable, cax=count_ax)
+    colorbar.set_label('Number of paired values')
+    colorbar.ax.yaxis.set_major_locator(MaxNLocator(integer=True))
 
 
 #%%
