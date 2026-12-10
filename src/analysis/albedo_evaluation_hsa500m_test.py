@@ -11,6 +11,16 @@ random_state=42) and keeps only:
 
 NOTE: the scenario definitions and split below must stay in sync with
 calculate_calibration_coef.py.
+
+The additional four-panel figure summarizes observation-weighted bias
+(HSA500m - AWS), RMSE, or MAE by latitude, elevation, and calendar month.
+Set UNCERTAINTY_METRIC and the spatial bin widths below to choose the summary.
+Missing latitude or elevation excludes an observation only from that panel.
+Error bars show one sample standard deviation of individual HSA500m - AWS
+residuals, regardless of the chosen metric; they are not confidence intervals.
+Bins with only one observation have no error bar.
+The independent paired observations used for the plots are saved beside
+AWS_PATH, including AWS metadata and the HSA500m scenario.
 """
 
 #%%
@@ -30,6 +40,9 @@ POINT2PIX_DIR = ae.DEFAULT_POINT2PIX_DIR
 HSA_PATH = os.path.join(POINT2PIX_DIR, 'point2pix_hsa500m_gapfilled.csv')
 OUTPUT_DIR = '/data/shunan/github/Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m/print'
 OUTPUT_NAME = 'albedo_evaluation_HSA500M_test_only'
+UNCERTAINTY_METRIC = 'bias'  # 'bias', 'rmse', or 'mae'
+LATITUDE_BIN_WIDTH = 1.0  # degrees
+ELEVATION_BIN_WIDTH = 100.0  # meters
 
 RS_FILES = {
     'mod10': 'point2pix_mod10a1.csv',
@@ -122,6 +135,89 @@ def build_test_keys(df_aws, needed_ids):
     return test_keys
 
 
+def summarize_uncertainty(df, column, metric, bin_width=None):
+    """Calculate the metric, residual sample SD, and count for each bin or month."""
+    if metric not in ('bias', 'rmse', 'mae'):
+        raise ValueError(f"Unsupported uncertainty metric: {metric}")
+    if bin_width is not None and (not np.isfinite(bin_width) or bin_width <= 0):
+        raise ValueError("Bin width must be positive and finite")
+
+    values = pd.to_numeric(df[column], errors='coerce')
+    error = pd.to_numeric(df['albedo_rs'], errors='coerce') - pd.to_numeric(df['albedo_aws'], errors='coerce')
+    valid = np.isfinite(values) & np.isfinite(error)
+    if not valid.any():
+        raise ValueError(f"No valid observations for {column}")
+    values = values[valid]
+    error = error[valid]
+    groups = np.floor(values / bin_width) * bin_width if bin_width is not None else values
+    data = pd.DataFrame({'group': groups, 'error': error})
+    if metric == 'rmse':
+        data['metric_value'] = data['error'] ** 2
+    elif metric == 'mae':
+        data['metric_value'] = data['error'].abs()
+    else:
+        data['metric_value'] = data['error']
+    result = data.groupby('group', sort=True).agg(
+        value=('metric_value', 'mean'), n=('error', 'count'), std=('error', 'std')
+    )
+    if metric == 'rmse':
+        result['value'] = np.sqrt(result['value'])
+    if bin_width is not None:
+        result.index = result.index + bin_width / 2
+    return result
+
+
+def add_uncertainty_panels(fig, df, metric):
+    """Extend the existing evaluation figure with three grouped error panels."""
+    data = df.copy()
+    data['month'] = data['time'].dt.month
+    panels = [
+        ('lat', LATITUDE_BIN_WIDTH, f'Latitude (°N; {LATITUDE_BIN_WIDTH:g}° bins)'),
+        ('alt', ELEVATION_BIN_WIDTH, f'Elevation (m a.s.l.; {ELEVATION_BIN_WIDTH:g} m bins)'),
+        ('month', None, 'Month'),
+    ]
+    summaries = [
+        summarize_uncertainty(data, column, metric, width)
+        for column, width, _ in panels
+    ]
+    labels = {'bias': 'Bias (HSA500m − AWS)', 'rmse': 'RMSE', 'mae': 'MAE'}
+
+    fig.set_size_inches(14, 11)
+    fig.axes[0].set_position([0.06, 0.18, 0.36, 0.68])
+    fig.axes[1].set_position([0.43, 0.18, 0.012, 0.68])
+    overall = fig.axes[0]
+    stats_text = overall.texts[0]
+    stats_lines = stats_text.get_text().replace('Bias =', 'Bias (AWS − HSA) =').splitlines()
+    stats_text.remove()
+    for x, lines in ((0.0, stats_lines[:4]), (0.50, stats_lines[4:])):
+        overall.text(x, -0.20, '\n'.join(lines), transform=overall.transAxes,
+                      verticalalignment='top')
+    overall.set_xlabel('HSA500m (independent test data)')
+    overall.text(0, 1.02, 'a)', transform=overall.transAxes, va='bottom', )
+
+    for i, ((column, width, xlabel), summary) in enumerate(zip(panels, summaries)):
+        ax = fig.add_axes([0.60, 0.72 - i * 0.29, 0.36, 0.19])
+        ax.scatter(summary.index, summary['value'], color='#E69F00', zorder=3)
+        with_std = summary['std'].notna()
+        if with_std.any():
+            ax.errorbar(summary.index[with_std], summary.loc[with_std, 'value'],
+                        yerr=summary.loc[with_std, 'std'], fmt='none',
+                        ecolor='#E69F00', capsize=3, linewidth=1)
+        if metric == 'bias':
+            ax.axhline(0, color='gray', linestyle='--', linewidth=1)
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(labels[metric])
+        ax.text(0, 1.02, f"{chr(ord('b') + i)})", transform=ax.transAxes,
+                va='bottom')
+        # ax.tick_params()
+        if column == 'month':
+            ax.set_xticks(range(1, 13))
+            ax.set_xlim(0.5, 12.5)
+        print(f"\n{column} summary ({metric}; bin centers for spatial panels):")
+        print(summary.to_string())
+        print(f"Observations omitted from {column} panel: {len(df) - summary['n'].sum()}")
+
+
 #%%
 def main():
     ae.setup_plotting_style()
@@ -152,12 +248,22 @@ def main():
     print(f"CARRA-filled (independent): {int(is_filled.sum())}")
     print(f"Total independent observations: {len(df_test)}")
 
-    ae.create_overall_regression_plot(df_test, 'HSA500m')
-    plt.xlabel('HSA500m (independent test data)')
     os.makedirs(OUTPUT_DIR, exist_ok=True)
+    paired_path = os.path.join(os.path.dirname(AWS_PATH), f'{OUTPUT_NAME}_paired.csv')
+    df_test.to_csv(paired_path, index=False)
+    print(f"Paired observations saved to: {paired_path}")
+
+    fig = ae.create_overall_regression_plot(df_test, 'HSA500m')
+    plt.xlabel('HSA500m (independent test data)')
     for ext in ('png', 'pdf'):
         plt.savefig(os.path.join(OUTPUT_DIR, f'{OUTPUT_NAME}.{ext}'), dpi=300, bbox_inches='tight')
     print(f"Saved to {OUTPUT_DIR}/{OUTPUT_NAME}.[png|pdf]")
+
+    add_uncertainty_panels(fig, df_test, UNCERTAINTY_METRIC)
+    for ext in ('png', 'pdf'):
+        fig.savefig(os.path.join(OUTPUT_DIR, f'{OUTPUT_NAME}_uncertainty_{UNCERTAINTY_METRIC}.{ext}'),
+                    dpi=300, bbox_inches='tight')
+    plt.close(fig)
 
     print(f"AWS stations: {df_test['aws'].unique()}\n")
     ae.create_station_subplots(df_test)

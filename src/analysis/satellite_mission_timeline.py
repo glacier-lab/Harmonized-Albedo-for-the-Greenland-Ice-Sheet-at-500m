@@ -20,6 +20,7 @@ Shunan Feng (shunan.feng@envs.au.dk)
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+from pathlib import Path
 
 sns.set_theme(font_scale=1.5, style="dark")
 #%%
@@ -33,9 +34,9 @@ missions = {
     "VIIRS JPSS1": ("2018-01-01", "2025-12-31", "VJ143MA3.002(1km) & VJ109GA(500m/1km)"),
     "VIIRS JPSS2": ("2023-02-10", "2025-12-31", "VJ209GA(500m/1km)"),
 
-    "Sentinel 3": ("2017-04-01", "2025-12-31", "SICE3.0(500m)"),
+    "OLCI Sentinel 3": ("2017-04-01", "2025-12-31", "SICE3.0(500m)"),
 
-    "GCOM-C SGLI": ("2018-01-01", "2025-12-31", "GCOM-C_L2_RSRF Ver.3(250m)"),
+    "SGLI GCOM-C": ("2018-01-01", "2025-12-31", "GCOM-C_L2_RSRF Ver.3(250m)"),
 
     "CARRA": ("2000-01-01", "2025-12-31", "CARRA1(2.5km)"),
 }
@@ -54,8 +55,8 @@ sensor_colors = {
     "VIIRS NPP": ("#d5ac4a", "d"),
     "VIIRS JPSS2": ("#cdcdd5", "d"),
     # Charmeleon palette for Sentinel 3, GCOM-C, CARRA
-    "Sentinel 3": ("#ff836a", "o"), 
-    "GCOM-C SGLI": ("#942010", "o"), 
+    "OLCI Sentinel 3": ("#ff836a", "o"), 
+    "SGLI GCOM-C": ("#942010", "o"), 
     "CARRA": ("#6a6a6a", "s"), 
 }
 #%%
@@ -64,7 +65,20 @@ fig, ax = plt.subplots(figsize=(12, 3))
     
 for i, row in df.iterrows():
     color, marker = sensor_colors.get(row["Mission"], ("black", "."))
-    ax.plot([row["Start"], row["End"]], [i, i], marker=marker, label=row["Mission"], color=color)
+    linestyle = "--" if row["Mission"] == "CARRA" else "-"
+    ax.plot(
+        [row["Start"], row["End"]],
+        [i, i],
+        marker=marker,
+        markersize=7,
+        markerfacecolor=color,
+        markeredgecolor="#333333",
+        markeredgewidth=0.8,
+        linestyle=linestyle,
+        linewidth=2.2,
+        label=row["Mission"],
+        color=color,
+    )
 ax.set_yticks(range(len(df)))
 ax.set_yticklabels(df["Mission"])
 # Make the dataframe order map from top to bottom in the figure.
@@ -78,7 +92,11 @@ ax_right.set_yticklabels(df["Version"])
 
 ax.set_xlim(pd.to_datetime("1999-01-01"), pd.to_datetime("2027-01-01"))
 
+repo_root = Path(__file__).resolve().parents[2]
+print_dir = repo_root / "print"
+print_dir.mkdir(parents=True, exist_ok=True)
+
 plt.tight_layout()
-plt.savefig(r"C:\Users\au686295\GitHub\postdoc\Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m\print\satellite_mission_timelines.pdf", bbox_inches="tight", dpi=300)
-plt.savefig(r"C:\Users\au686295\GitHub\postdoc\Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m\print\satellite_mission_timelines.png", bbox_inches="tight", dpi=300)
+plt.savefig(print_dir / "satellite_mission_timelines.pdf", bbox_inches="tight", dpi=300)
+plt.savefig(print_dir / "satellite_mission_timelines.png", bbox_inches="tight", dpi=300)
 # %%

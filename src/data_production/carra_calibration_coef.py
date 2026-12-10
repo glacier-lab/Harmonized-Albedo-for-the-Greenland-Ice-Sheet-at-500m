@@ -38,6 +38,7 @@ class RegressionResult(NamedTuple):
     intercept: float
     rvalue: float
     pvalue: float
+    rmse: float
 
 
 def linregress_vaex(
@@ -94,12 +95,14 @@ def linregress_vaex(
     else:
         t_stat = rvalue * np.sqrt((n - 2.0) / (1.0 - rvalue**2))
         pvalue = float(2.0 * stats.t.sf(abs(t_stat), df=n - 2.0))
+    rmse = float(np.sqrt(df.mean((df[y] - df[x]) ** 2, selection=selection)))
     # r2 = df.ml.metrics.r2_score(df[y], df[x], selection=selection)
     return RegressionResult(
         slope=float(slope),
         intercept=float(intercept),
         rvalue=float(rvalue),
         pvalue=float(pvalue),
+        rmse=rmse,
     )
 
 #%% training data
@@ -132,6 +135,7 @@ print(f"slope: {results.slope}")
 print(f"intercept: {results.intercept}")
 print(f"r2: {results.rvalue**2}")
 print(f"p-value: {results.pvalue}")
+print(f"rmse: {results.rmse}")
 print(f"regression method: {REGRESSION_METHOD}")
 print(f"Number of points used in regression: {df.count(selection=fit_selection):,}")
 print(f"Number of points in full dataset: {df.count():,}")
@@ -175,6 +179,7 @@ print(f"slope: {results.slope}")
 print(f"intercept: {results.intercept}")
 print(f"r2: {results.rvalue**2}")
 print(f"p-value: {results.pvalue}")
+print(f"rmse: {results.rmse}")
 print(f"regression method: {REGRESSION_METHOD}")
 print(f"Number of points used in regression: {df.count(selection=validation_selection):,}")
 print(f"Number of points in full dataset: {df.count():,}")
@@ -192,6 +197,7 @@ print(f"slope: {results_with_full_selection.slope}")
 print(f"intercept: {results_with_full_selection.intercept}")
 print(f"r2: {results_with_full_selection.rvalue**2}")
 print(f"p-value: {results_with_full_selection.pvalue}") 
+print(f"rmse: {results_with_full_selection.rmse}")
 print(f"Number of points used in regression: {df.count():,}")
 print(results_with_full_selection)
 
