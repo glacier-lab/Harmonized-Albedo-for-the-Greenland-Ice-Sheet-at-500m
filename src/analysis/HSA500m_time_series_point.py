@@ -27,7 +27,7 @@ INPUT_DIR = Path("/data_3/shunan_2/AU/hsa500m/hsa500m_geotiff")
 OUTPUT_DIR = Path("print")
 STATIONS = ("KAN_M",)  # Add station names for additional panels, e.g. ("NEM", "KAN_M").
 COORDINATE_YEAR = None  # None selects the latest year in the station table.
-MONTHS = (5, 6, 7, 8, 9)  # Use any distinct calendar months; JJA is (6, 7, 8).
+MONTHS = (6, 7, 8)  # Use any distinct calendar months; JJA is (6, 7, 8).
 
 FILENAME = re.compile(r"hsa500m_gapfilled_(\d{8})\.tif")
 ALBEDO_COLUMN = "albedo_hsa500m_gapfilled"
@@ -107,11 +107,11 @@ def panel_label(index):
     return label
 
 
-def label_panel(ax, index, station):
+def label_panel(ax, index):
     ax.text(
-        0.02, 0.05, f"{panel_label(index)}) {station}",
-        transform=ax.transAxes, ha="left", va="bottom",
-        bbox=dict(facecolor="white", alpha=0.75, edgecolor="none"),
+        0.02, 0.98, f"{panel_label(index)})",
+        transform=ax.transAxes, ha="left", va="top",
+        # bbox=dict(facecolor="white", alpha=0.75, edgecolor="none"),
     )
 
 
@@ -126,7 +126,7 @@ def plot_time_series(station_data, output_dir):
         daily = df.set_index("time").asfreq("D")
         ax.plot(daily.index, daily[ALBEDO_COLUMN], linewidth=1)
         ax.set(ylabel="Albedo", ylim=(0.2, 0.95))
-        label_panel(ax, index, station)
+        label_panel(ax, index)
     axes[-1, 0].set_xlabel("Date")
     locator = mdates.AutoDateLocator(minticks=3, maxticks=10)
     axes[-1, 0].xaxis.set_major_locator(locator)
@@ -174,7 +174,7 @@ def plot_month_boxplots(station_data, months, output_dir):
         box_ax = axes[2 * index, 0]
         sns.boxplot(data=selected, x="year", y=ALBEDO_COLUMN, order=years, ax=box_ax)
         box_ax.set(xlabel="", ylabel="Albedo", ylim=(0.2, 0.95))
-        label_panel(box_ax, 2 * index, station)
+        label_panel(box_ax, 2 * index)
 
         anomaly_ax = axes[2 * index + 1, 0]
         aligned = annual["anomaly"].reindex(years)
@@ -185,8 +185,8 @@ def plot_month_boxplots(station_data, months, output_dir):
         anomaly_ax.bar(positions[valid], values, color=colors, width=0.8)
         anomaly_ax.axhline(0, color="black", linewidth=0.8)
         anomaly_ax.set(xlabel="", ylabel="Albedo anomaly")
-        label_panel(anomaly_ax, 2 * index + 1, station)
-    axes[-1, 0].set_xlabel("Calendar year")
+        label_panel(anomaly_ax, 2 * index + 1)
+    # axes[-1, 0].set_xlabel("Calendar year")
     axes[-1, 0].tick_params(axis="x", labelrotation=45)
     fig.tight_layout()
     station_suffix = "_".join(station_data)

@@ -130,12 +130,16 @@ def calculate_metrics(y_true, y_pred):
         'n': len(y_true)
     }
 
-def create_overall_regression_plot(df, sensor_name):
-    """Create overall regression plot comparing remote sensing and AWS albedo."""
+def create_overall_regression_plot(
+    df, sensor_name, bias_remote_sensing_minus_aws=False
+):
+    """Plot remote sensing against AWS, optionally using remote-minus-AWS bias."""
     fig, ax = plt.subplots(figsize=(10, 10))
     
     # Calculate regression statistics
     metrics = calculate_metrics(df['albedo_aws'], df['albedo_rs'])
+    if bias_remote_sensing_minus_aws:
+        metrics['bias'] = np.mean(df['albedo_rs'] - df['albedo_aws'])
     
     # Create scatter plot with regression line
     binplot = ax.hexbin(df['albedo_rs'], df['albedo_aws'], gridsize=100, cmap=cmocean.cm.haline, bins='log')

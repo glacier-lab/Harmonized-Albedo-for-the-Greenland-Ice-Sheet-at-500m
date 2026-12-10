@@ -187,7 +187,9 @@ def add_uncertainty_panels(fig, df, metric):
     fig.axes[1].set_position([0.43, 0.18, 0.012, 0.68])
     overall = fig.axes[0]
     stats_text = overall.texts[0]
-    stats_lines = stats_text.get_text().replace('Bias =', 'Bias (AWS − HSA) =').splitlines()
+    stats_lines = stats_text.get_text().replace(
+        'Bias =', 'Bias (HSA500m − AWS) ='
+    ).splitlines()
     stats_text.remove()
     for x, lines in ((0.0, stats_lines[:4]), (0.50, stats_lines[4:])):
         overall.text(x, -0.20, '\n'.join(lines), transform=overall.transAxes,
@@ -253,7 +255,9 @@ def main():
     df_test.to_csv(paired_path, index=False)
     print(f"Paired observations saved to: {paired_path}")
 
-    fig = ae.create_overall_regression_plot(df_test, 'HSA500m')
+    fig = ae.create_overall_regression_plot(
+        df_test, 'HSA500m', bias_remote_sensing_minus_aws=True
+    )
     plt.xlabel('HSA500m (independent test data)')
     for ext in ('png', 'pdf'):
         plt.savefig(os.path.join(OUTPUT_DIR, f'{OUTPUT_NAME}.{ext}'), dpi=300, bbox_inches='tight')
