@@ -43,7 +43,7 @@ POINT2PIX_DIR = ae.DEFAULT_POINT2PIX_DIR
 HSA_PATH = os.path.join(POINT2PIX_DIR, 'point2pix_hsa500m_gapfilled.csv')
 OUTPUT_DIR = '/data/shunan/github/Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m/print'
 OUTPUT_NAME = 'albedo_evaluation_HSA500M_test_only'
-UNCERTAINTY_METRIC = 'bias'  # 'bias', 'rmse', or 'mae'
+UNCERTAINTY_METRIC = 'rmse'  # 'bias', 'rmse', or 'mae'
 LATITUDE_BIN_WIDTH = 2.0  # degrees
 ELEVATION_BIN_WIDTH = 150.0  # meters
 

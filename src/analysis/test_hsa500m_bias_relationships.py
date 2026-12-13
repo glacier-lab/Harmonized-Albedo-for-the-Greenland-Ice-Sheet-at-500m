@@ -23,6 +23,7 @@ stations contribute more. The figure's residual standard deviations are not
 confidence intervals.
 """
 
+import argparse
 import os
 
 import numpy as np
@@ -39,6 +40,18 @@ INPUT_CSV = os.path.join(
 )
 OUTPUT_DIR = os.path.dirname(INPUT_CSV)
 ALPHA = 0.05
+
+# Choose which statistics and variables to run (or override with --statistics / --variables).
+# statistics: 'relationships' (bias vs lat/alt/month), 'binned_zero_tests' (per-bin bias vs 0),
+#             'overall_zero_test' (all data vs 0)
+AVAILABLE_STATISTICS = ['relationships', 'binned_zero_tests', 'overall_zero_test']
+AVAILABLE_VARIABLES = ['lat', 'alt', 'month']
+RUN_STATISTICS = ['relationships', 'binned_zero_tests', 'overall_zero_test']
+# Error metric: 'bias' (HSA500m - AWS), 'mae' (|bias|) or 'rmse' (squared error; slopes
+# are in squared-albedo units). Zero tests only make sense for 'bias'.
+AVAILABLE_METRICS = ['bias', 'mae', 'rmse']
+METRIC = 'rmse'
+VARIABLES = ['lat', 'alt', 'month']
 
 
 def load_pairs(path):
@@ -61,9 +74,20 @@ def load_pairs(path):
     return df
 
 
-def relation_test(df, variable):
+def error_response(df, metric):
+    """Per-observation quantity whose mean is the metric (squared error for RMSE)."""
+    if metric == 'bias':
+        return df['bias']
+    if metric == 'mae':
+        return df['bias'].abs()
+    return df['bias'] ** 2
+
+
+def relation_test(df, variable, response=None):
     """Test a linear spatial slope or a joint categorical month effect."""
+    response = df['bias'] if response is None else response
     data = df.loc[np.isfinite(df[variable])].copy()
+    data['response'] = response.loc[data.index]
     n_stations = data['aws'].nunique()
     result = {'variable': variable, 'n': len(data), 'stations': n_stations,
               'estimate': np.nan, 'se': np.nan, 'p': np.nan, 'status': 'ok'}
@@ -79,7 +103,7 @@ def relation_test(df, variable):
     if len(data) <= design.shape[1]:
         result['status'] = 'too few observations for residual variance'
         return result
-    model = sm.OLS(data['bias'].to_numpy(), design).fit()
+    model = sm.OLS(data['response'].to_numpy(), design).fit()
     cov = np.asarray(model.cov_params())[1:, 1:]
     if not np.isfinite(cov).all() or np.linalg.matrix_rank(cov) < num_effects:
         result['status'] = 'singular or invalid residual covariance'
@@ -129,39 +153,79 @@ def adjust_pvalues(results):
     return results
 
 
-def analyze(df):
+def analyze(df, statistics=None, variables=None, metric=None):
+    """Run only the selected statistics; returns {name: DataFrame}."""
+    metric = METRIC if metric is None else metric
+    if metric not in AVAILABLE_METRICS:
+        raise ValueError(f"Unknown metric {metric!r}; choose from {AVAILABLE_METRICS}")
+    statistics = list(RUN_STATISTICS if statistics is None else statistics)
+    variables = list(VARIABLES if variables is None else variables)
+    unknown = set(statistics).difference(AVAILABLE_STATISTICS)
+    if unknown:
+        raise ValueError(f"Unknown statistics {sorted(unknown)}; choose from {AVAILABLE_STATISTICS}")
+    unknown = set(variables).difference(AVAILABLE_VARIABLES)
+    if unknown:
+        raise ValueError(f"Unknown variables {sorted(unknown)}; choose from {AVAILABLE_VARIABLES}")
+    if not statistics:
+        raise ValueError("Select at least one statistic")
     if not 0 < ALPHA < 1:
         raise ValueError("ALPHA must be between 0 and 1")
-    for width in (LATITUDE_BIN_WIDTH, ELEVATION_BIN_WIDTH):
-        if not np.isfinite(width) or width <= 0:
+    widths = {'lat': LATITUDE_BIN_WIDTH, 'alt': ELEVATION_BIN_WIDTH}
+    for variable in variables:
+        if variable in widths and (not np.isfinite(widths[variable]) or widths[variable] <= 0):
             raise ValueError("Bin widths must be positive and finite")
 
-    relationships = adjust_pvalues(pd.DataFrame([
-        relation_test(df, variable) for variable in ('lat', 'alt', 'month')
-    ]))
-    bins = []
-    for variable, width in (('lat', LATITUDE_BIN_WIDTH), ('alt', ELEVATION_BIN_WIDTH)):
-        valid = df.loc[np.isfinite(df[variable])]
-        for lower, group in valid.groupby(np.floor(valid[variable] / width) * width, sort=True):
-            bins.append(zero_test(group, variable, float(lower), float(lower + width)))
-        print(f"{variable}: {len(df) - len(valid)} observations omitted for missing metadata")
-    for month, group in df.groupby('month', sort=True):
-        bins.append(zero_test(group, 'month', int(month), int(month)))
-    binned = adjust_pvalues(pd.DataFrame(bins))
-    overall = pd.DataFrame([zero_test(df, 'overall')])
-    overall['significant'] = overall['p'].lt(ALPHA).where(overall['p'].notna()).astype('boolean')
-    return relationships, binned, overall
+    results = {}
+    if 'relationships' in statistics:
+        response = error_response(df, metric)
+        results['relationships'] = adjust_pvalues(pd.DataFrame([
+            relation_test(df, variable, response) for variable in variables
+        ]))
+    zero_tests = [s for s in statistics if s != 'relationships']
+    if zero_tests and metric != 'bias':
+        print(f"Skipping {zero_tests}: tests against zero only apply to metric 'bias'.")
+        statistics = [s for s in statistics if s == 'relationships']
+    if 'binned_zero_tests' in statistics:
+        bins = []
+        for variable in variables:
+            if variable == 'month':
+                for month, group in df.groupby('month', sort=True):
+                    bins.append(zero_test(group, 'month', int(month), int(month)))
+                continue
+            width = widths[variable]
+            valid = df.loc[np.isfinite(df[variable])]
+            for lower, group in valid.groupby(np.floor(valid[variable] / width) * width, sort=True):
+                bins.append(zero_test(group, variable, float(lower), float(lower + width)))
+            print(f"{variable}: {len(df) - len(valid)} observations omitted for missing metadata")
+        results['binned_zero_tests'] = adjust_pvalues(pd.DataFrame(bins))
+    if 'overall_zero_test' in statistics:
+        overall = pd.DataFrame([zero_test(df, 'overall')])
+        overall['significant'] = overall['p'].lt(ALPHA).where(overall['p'].notna()).astype('boolean')
+        results['overall_zero_test'] = overall
+    return results
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[1])
+    parser.add_argument('--statistics', nargs='+', choices=AVAILABLE_STATISTICS,
+                        help=f"Override RUN_STATISTICS (default: {RUN_STATISTICS})")
+    parser.add_argument('--variables', nargs='+', choices=AVAILABLE_VARIABLES,
+                        help=f"Override VARIABLES (default: {VARIABLES})")
+    parser.add_argument('--metric', choices=AVAILABLE_METRICS,
+                        help=f"Override METRIC (default: {METRIC})")
+    return parser.parse_args()
 
 
 def main():
+    args = parse_args()
+    metric = args.metric or METRIC
     print("WARNING: Pooled tests assume independent observations; repeated station "
           "measurements can make p-values too small and confidence intervals too narrow.")
     df = load_pairs(INPUT_CSV)
-    relationships, binned, overall = analyze(df)
+    results = analyze(df, args.statistics, args.variables, metric)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
-    for name, result in (('relationships', relationships), ('binned_zero_tests', binned),
-                         ('overall_zero_test', overall)):
-        path = os.path.join(OUTPUT_DIR, f'hsa500m_bias_pooled_{name}.csv')
+    for name, result in results.items():
+        path = os.path.join(OUTPUT_DIR, f'hsa500m_{metric}_pooled_{name}.csv')
         result.to_csv(path, index=False)
         print(f"\n{name}:\n{result.to_string(index=False)}\nSaved: {path}")
 
