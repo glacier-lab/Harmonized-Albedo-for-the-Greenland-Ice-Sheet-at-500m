@@ -9,6 +9,9 @@ This script creates two figure groups:
 Notes:
 - Input/output paths are configured as absolute paths in this file.
 - Trend maps mask non-significant pixels using p-value >= 0.05.
+- Shared trend color limits use the 99th percentile of absolute significant
+  values; colorbar extensions indicate values beyond those limits across the
+  panels sharing each scale.
 """
 #%%
 import pandas as pd
@@ -202,6 +205,28 @@ def load_trend_raster(impath_trend):
         }
 
 
+def symmetric_trend_limits(arrays):
+    finite_arrays = [arr[np.isfinite(arr)] for arr in arrays if np.any(np.isfinite(arr))]
+    if not finite_arrays:
+        raise ValueError("Cannot calculate trend color limits without finite values.")
+    abs_max = float(np.percentile(np.abs(np.concatenate(finite_arrays)), 99))
+    if abs_max <= 0:
+        raise ValueError("Cannot calculate trend color limits: the 99th percentile is zero.")
+    return -abs_max, abs_max
+
+
+def trend_colorbar_extend(arrays, limits):
+    below = any(np.any(np.isfinite(arr) & (arr < limits[0])) for arr in arrays)
+    above = any(np.any(np.isfinite(arr) & (arr > limits[1])) for arr in arrays)
+    if below and above:
+        return "both"
+    if below:
+        return "min"
+    if above:
+        return "max"
+    return "neither"
+
+
 def print_trend_stats(trend_name, linear_slope_per_year, mk_tau, sens_slope_per_year):
     print(f"{trend_name} Linear Slope per Year (p<0.05):")
     print(f"  Min: {np.nanmin(linear_slope_per_year):.6f}")
@@ -282,7 +307,10 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
         norm=colors.Normalize(vmin=trend_limits["linear_slope_per_year"][0], vmax=trend_limits["linear_slope_per_year"][1]),
     )
     sm.set_array([])
-    cbar_ls = fig_trend.colorbar(sm, ax=axes_row[0], orientation="vertical", format="%.3f")
+    cbar_ls = fig_trend.colorbar(
+        sm, ax=axes_row[0], orientation="vertical",
+        extend=trend_extensions["linear_slope_per_year"],
+    )
     cbar_ls.set_label(r"Linear Trend $a^{-1}$ (p<0.05)")
     add_scalebar(axes_row[0])
     axes_row[0].axis("off")
@@ -310,7 +338,10 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
         norm=colors.Normalize(vmin=trend_limits["mk_tau"][0], vmax=trend_limits["mk_tau"][1]),
     )
     sm.set_array([])
-    cbar_mk = fig_trend.colorbar(sm, ax=axes_row[1], orientation="vertical", format="%.2f")
+    cbar_mk = fig_trend.colorbar(
+        sm, ax=axes_row[1], orientation="vertical",
+        extend=trend_extensions["mk_tau"],
+    )
     cbar_mk.set_label(r"Mann-Kendall's $\tau$ (p<0.05)")
     add_scalebar(axes_row[1])
     axes_row[1].axis("off")
@@ -338,7 +369,10 @@ def plot_trend_row(fig_trend, axes_row, trend_data, row_label):
         norm=colors.Normalize(vmin=trend_limits["sens_slope_per_year"][0], vmax=trend_limits["sens_slope_per_year"][1]),
     )
     sm.set_array([])
-    cbar_sens = fig_trend.colorbar(sm, ax=axes_row[2], orientation="vertical", format="%.3f")
+    cbar_sens = fig_trend.colorbar(
+        sm, ax=axes_row[2], orientation="vertical",
+        extend=trend_extensions["sens_slope_per_year"],
+    )
     cbar_sens.set_label(r"Sen's Slope $a^{-1}$ (p<0.05)")
     add_scalebar(axes_row[2])
     axes_row[2].axis("off")
@@ -354,6 +388,7 @@ trend_data_all_months = load_trend_raster(trend_configs[0]["path"])
 trend_data_mjjas = load_trend_raster(trend_configs[1]["path"])
 
 trend_limits = {}
+trend_extensions = {}
 for key in ["linear_slope_per_year", "mk_tau", "sens_slope_per_year"]:
     arrays = []
     for trend_data in [trend_data_all_months, trend_data_mjjas]:
@@ -364,9 +399,9 @@ for key in ["linear_slope_per_year", "mk_tau", "sens_slope_per_year"]:
             arr[trend_data["mk_pvalue"] >= 0.05] = np.nan
         arrays.append(arr)
 
-    combined = np.concatenate([arr[np.isfinite(arr)] for arr in arrays if np.any(np.isfinite(arr))])
-    abs_max = float(np.nanmax(np.abs(combined)))
-    trend_limits[key] = (-abs_max, abs_max)
+    trend_limits[key] = symmetric_trend_limits(arrays)
+    trend_extensions[key] = trend_colorbar_extend(arrays, trend_limits[key])
+    print(f"{key} color limits (99th percentile of absolute values): {trend_limits[key]}")
 
 for row_index, trend_data in enumerate([trend_data_all_months, trend_data_mjjas]):
     if row_index == 0:
@@ -420,7 +455,8 @@ for cfg in period_trend_configs:
     period_transforms.append(data["transform"])
     period_crs.append(data["crs"])
 
-period_abs_max = float(max(np.nanmax(np.abs(s)) for s in period_slopes))
+period_limits = symmetric_trend_limits(period_slopes)
+print(f"JJA linear slope color limits (99th percentile of absolute values): {period_limits}")
 period_cmap = getattr(cmo.cm, "balance_r")
 period_basemap = getattr(getattr(ctx.providers, "Esri"), "WorldStreetMap")
 
@@ -428,17 +464,20 @@ fig_period, axes_period = plt.subplots(1, 3, figsize=(12, 7))
 fig_period.subplots_adjust(left=0.03, right=0.92, top=0.96, bottom=0.04, wspace=0.08)
 
 for ax, cfg, slope, transform, crs in zip(axes_period, period_trend_configs, period_slopes, period_transforms, period_crs):
-    show(slope, transform=transform, ax=ax, cmap=period_cmap, vmin=-period_abs_max, vmax=period_abs_max)
+    show(slope, transform=transform, ax=ax, cmap=period_cmap, vmin=period_limits[0], vmax=period_limits[1])
     ctx.add_basemap(ax, crs=crs, source=period_basemap, attribution="Esri, TomTom, Garmin, FAO, NOAA, USGS, \n© OpenStreetMap contributors, and the GIS User Community")
-    show(slope, transform=transform, ax=ax, cmap=period_cmap, vmin=-period_abs_max, vmax=period_abs_max, alpha=0.88)
+    show(slope, transform=transform, ax=ax, cmap=period_cmap, vmin=period_limits[0], vmax=period_limits[1], alpha=0.88)
     ax.add_artist(ScaleBar(dx=1.0, units="m", fixed_value=300, fixed_units="km", location="lower right", frameon=False, color="black"))
     ax.axis("off")
     ax.text(0.02, 0.1, cfg["label"], transform=ax.transAxes, va="top", ha="left", color="black")
     ax.set_title(cfg["title"])
 
-sm = plt.cm.ScalarMappable(cmap=period_cmap, norm=colors.Normalize(vmin=-period_abs_max, vmax=period_abs_max))
+sm = plt.cm.ScalarMappable(cmap=period_cmap, norm=colors.Normalize(vmin=period_limits[0], vmax=period_limits[1]))
 sm.set_array([])
-cbar_period = fig_period.colorbar(sm, ax=axes_period, orientation="vertical", fraction=0.03, pad=0.02, format="%.3f")
+cbar_period = fig_period.colorbar(
+    sm, ax=axes_period, orientation="vertical", fraction=0.03, pad=0.02,
+    extend=trend_colorbar_extend(period_slopes, period_limits),
+)
 cbar_period.set_label(r"Linear Trend $a^{-1}$ (p<0.05)")
 
 fig_period.savefig("/data/shunan/github/Harmonized-Albedo-for-the-Greenland-Ice-Sheet-at-500m/print/trends_JJA.png", dpi=300, bbox_inches="tight")
