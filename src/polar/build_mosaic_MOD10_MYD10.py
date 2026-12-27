@@ -23,6 +23,7 @@ from rasterio.warp import Resampling, reproject
 from tqdm import tqdm
 
 from build_mosaic_VIIRS_SR import OUTPUT_NODATA, REGIONS, read_mask
+from date_range import add_date_arguments, filter_dates, validate_date_range
 
 
 ALBEDO_NAME = "Snow_Albedo_Daily_Tile"
@@ -133,13 +134,15 @@ def main():
     parser.add_argument("--mask-path", help="Override the region's ice mask.")
     parser.add_argument("--workers", type=positive_int, default=1)
     parser.add_argument("--max-dates", type=positive_int)
+    add_date_arguments(parser)
     args = parser.parse_args()
+    validate_date_range(parser, args)
 
     product = f"{args.sensor.upper()}10A1"
     daily_files = collect_daily_files(args.input_root, product)
     if not daily_files:
         parser.exit(1, f"No {product} Collection 6.1 HDF tiles found in {args.input_root}\n")
-    dates = sorted(daily_files)[:args.max_dates]
+    dates = filter_dates(sorted(daily_files), args.start_date, args.end_date)[:args.max_dates]
     region = REGIONS[args.region]
     ice_mask, transform, crs, shape = read_mask(
         args.mask_path or region["mask_path"], region["epsg"], region["ice_values"]

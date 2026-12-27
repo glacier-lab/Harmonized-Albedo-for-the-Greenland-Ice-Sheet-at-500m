@@ -41,6 +41,7 @@ from pyproj import CRS
 from rasterio.transform import from_bounds
 from rasterio.warp import reproject, Resampling
 from tqdm import tqdm
+from date_range import add_date_arguments, filter_dates, validate_date_range
 
 
 SUPPORTED_PRODUCTS = ("VNP09GA", "VJ109GA", "VJ209GA")
@@ -425,6 +426,8 @@ def process_product(
     ice_mask,
     workers,
     max_dates,
+    start_date=None,
+    end_date=None,
 ):
     product_dir = os.path.join(input_root, product)
     if not os.path.isdir(product_dir):
@@ -436,7 +439,7 @@ def process_product(
         print(f"[WARN] No files found for {product} in {product_dir}")
         return
 
-    unique_dates = sorted(df_files["date"].unique())
+    unique_dates = filter_dates(sorted(df_files["date"].unique()), start_date, end_date)
     if max_dates is not None:
         unique_dates = unique_dates[:max_dates]
 
@@ -513,7 +516,10 @@ def parse_args():
         default=None,
         help="Optional limit for quick testing (per product).",
     )
-    return parser.parse_args()
+    add_date_arguments(parser)
+    args = parser.parse_args()
+    validate_date_range(parser, args)
+    return args
 
 
 def main():
@@ -537,6 +543,8 @@ def main():
             ice_mask=ice_mask,
             workers=args.workers,
             max_dates=args.max_dates,
+            start_date=args.start_date,
+            end_date=args.end_date,
         )
 
     print("Processing complete.")

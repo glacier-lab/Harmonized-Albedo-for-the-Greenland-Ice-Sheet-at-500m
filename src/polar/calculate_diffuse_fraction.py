@@ -22,6 +22,7 @@ from rasterio.warp import Resampling, reproject
 from tqdm import tqdm
 
 from build_mosaic_VIIRS_SR import OUTPUT_NODATA, REGIONS, read_mask
+from date_range import add_date_arguments, filter_dates, validate_date_range
 
 
 def daily_dates(ds):
@@ -149,7 +150,9 @@ def main():
     parser.add_argument("--mask-path", help="Override the Arctic ice mask.")
     parser.add_argument("--workers", type=positive_int, default=1)
     parser.add_argument("--max-dates", type=positive_int, help="Process only the earliest N dates.")
+    add_date_arguments(parser)
     args = parser.parse_args()
+    validate_date_range(parser, args)
 
     paths = sorted(glob.glob(os.path.join(args.input_root, "**", "*.nc"), recursive=True))
     if not paths:
@@ -165,7 +168,8 @@ def main():
                 seen[date] = path
                 entries.append((date, path, index))
     entries.sort()
-    entries = entries[:args.max_dates]
+    selected_dates = set(filter_dates((entry[0] for entry in entries), args.start_date, args.end_date))
+    entries = [entry for entry in entries if entry[0] in selected_dates][:args.max_dates]
     files = {}
     for date, path, index in entries:
         files.setdefault(path, []).append((index, date))
