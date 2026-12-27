@@ -39,6 +39,7 @@ from pyproj import CRS
 from tqdm import tqdm
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from build_mosaic_VIIRS_SR import OUTPUT_NODATA, REGIONS, read_mask
+from date_range import add_date_arguments, filter_dates, validate_date_range
 
 
 # %%
@@ -260,7 +261,9 @@ def main():
     parser.add_argument("--mask-path", default=None, help="Override the region's ice mask.")
     parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--max-dates", type=int, default=None)
+    add_date_arguments(parser)
     args = parser.parse_args()
+    validate_date_range(parser, args)
 
     region = REGIONS[args.region]
     immask, mask_transform, mask_crs, mask_shape = read_mask(
@@ -275,7 +278,8 @@ def main():
         for f in imfiles
     ]
     df_files = pd.DataFrame(file_data)
-    unique_dates = sorted(df_files['date'].unique())[:args.max_dates]
+    unique_dates = filter_dates(sorted(df_files['date'].unique()),
+                                args.start_date, args.end_date)[:args.max_dates]
     out_folder = args.output_root
     os.makedirs(out_folder, exist_ok=True)
     print(f"Processing {len(unique_dates)} dates with {args.workers} workers...")
