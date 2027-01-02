@@ -1,1 +1,3 @@
 src/polar/gportal/sftp_get.sh
+src/polar/__pycache__
+src/polar/gportal/__pycache__

@@ -1,9 +1,26 @@
 #!/usr/bin/env python3
-"""Download G-Portal SFTP batch entries with configurable parallelism."""
+"""Download G-Portal files from a list of ``get /absolute/remote/path`` lines.
+
+From the directory containing this script and files.lst:
+
+    conda activate geography
+    python download_filelist.py --destination /path/to/downloads
+
+Use --batch-file to select another list, --workers to change parallelism
+(default: 2), and --dry-run to preview pending files. Configure authentication
+with --username and --private-key or GPORTAL_USERNAME and GPORTAL_PRIVATE_KEY;
+the key must work without interactive prompts. Run with --help for all options.
+
+Existing files are skipped, and progress is printed during downloads. Partial
+files are resumed after a 120-second wait, with up to five retries per file.
+The run stops if retries are exhausted; rerun it to resume remaining files.
+Only resume a partial file if its remote source has not changed.
+"""
 
 import argparse
 import os
 import posixpath
+import queue
 import shutil
 import subprocess
 import sys
@@ -12,7 +29,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Iterable, List, NamedTuple, Optional, Sequence
+from typing import Iterable, List, NamedTuple, Optional
 
 
 class DownloadItem(NamedTuple):
@@ -82,9 +99,89 @@ def quote_sftp_argument(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def transfer_file(
+    item: DownloadItem,
+    host: str,
+    port: int,
+    username: str,
+    private_key: Path,
+    timeout: int,
+    sftp_command: str,
+    progress: "Progress",
+    worker_id: int,
+    stop: threading.Event,
+) -> Optional[str]:
+    temporary_path = item.local_path.with_name(f"{item.local_path.name}.part")
+    action = "reget" if temporary_path.is_file() else "get"
+    batch = (
+        f"{action} {quote_sftp_argument(item.remote_path)} "
+        f"{quote_sftp_argument(str(temporary_path))}\n"
+    )
+    command = [
+        sftp_command,
+        f"-oPort={port}",
+        "-oBatchMode=yes",
+        f"-oConnectTimeout={timeout}",
+        f"-oServerAliveInterval={timeout}",
+        "-oServerAliveCountMax=1",
+        "-i",
+        str(private_key),
+        "-b",
+        "-",
+        f"{username}@{host}",
+    ]
+
+    progress.status(worker_id, f"{action} {item.local_path.name}")
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as batch_file, \
+            tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as output:
+        batch_file.write(batch)
+        batch_file.seek(0)
+        process = subprocess.Popen(
+            command, stdin=batch_file, stdout=output,
+            stderr=subprocess.STDOUT, text=True,
+        )
+        last_size = -1
+        last_change = time.monotonic()
+        error = None
+        while process.poll() is None:
+            if stop.wait(1):
+                error = "stopped after another download failed"
+                break
+            size = temporary_path.stat().st_size if temporary_path.exists() else 0
+            if size != last_size:
+                last_size = size
+                last_change = time.monotonic()
+                progress.status(worker_id, f"{item.local_path.name}: {size} bytes")
+            elif time.monotonic() - last_change >= timeout:
+                error = f"no download progress for {timeout} seconds"
+                break
+
+        if error is not None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        else:
+            process.wait()
+
+        output.seek(0)
+        details = output.read().strip()
+        if error is None and process.returncode != 0:
+            error = f"sftp exited with code {process.returncode}"
+        if error is not None:
+            return error + (f": {details}" if details else "")
+
+    if not temporary_path.is_file():
+        return "sftp reported success without creating the partial file"
+    temporary_path.replace(item.local_path)
+    return None
+
+
 def download_worker(
     worker_id: int,
-    jobs: Sequence[DownloadItem],
+    jobs: "queue.Queue[DownloadItem]",
     host: str,
     port: int,
     username: str,
@@ -93,85 +190,37 @@ def download_worker(
     retries: int,
     sftp_command: str,
     progress: "Progress",
+    stop: threading.Event,
 ) -> List[DownloadFailure]:
-    temporary_batch: Optional[Path] = None
-    last_error = ""
-
-    try:
-        progress.status(worker_id, f"{len(jobs)} files assigned")
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            prefix=f"gportal-worker-{worker_id}-",
-            suffix=".lst",
-            delete=False,
-        ) as stream:
-            temporary_batch = Path(stream.name)
-            for item in jobs:
-                temporary_path = item.local_path.with_name(
-                    f"{item.local_path.name}.part"
-                )
-                stream.write(
-                    f"get {quote_sftp_argument(item.remote_path)} "
-                    f"{quote_sftp_argument(str(temporary_path))}\n"
-                )
-
-        command = [
-            sftp_command,
-            f"-oPort={port}",
-            "-oBatchMode=yes",
-            f"-oConnectTimeout={timeout}",
-            "-i",
-            str(private_key),
-            "-b",
-            str(temporary_batch),
-            f"{username}@{host}",
-        ]
-
-        for attempt in range(1, retries + 2):
-            for item in jobs:
-                temporary_path = item.local_path.with_name(
-                    f"{item.local_path.name}.part"
-                )
-                if temporary_path.exists():
-                    temporary_path.unlink()
-
-            result = subprocess.run(
-                command,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                check=False,
-            )
-            if result.returncode == 0:
-                for item in jobs:
-                    temporary_path = item.local_path.with_name(
-                        f"{item.local_path.name}.part"
-                    )
-                    temporary_path.replace(item.local_path)
-                    progress.completed(worker_id, item.local_path)
+    while not stop.is_set():
+        try:
+            item = jobs.get_nowait()
+        except queue.Empty:
+            break
+        for attempt in range(retries + 1):
+            if stop.is_set():
                 return []
-
-            output = result.stdout.strip()
-            last_error = (
-                f"sftp exited with code {result.returncode}"
-                + (f": {output}" if output else "")
+            error = transfer_file(
+                item, host, port, username, private_key, timeout,
+                sftp_command, progress, worker_id, stop,
             )
-            if attempt <= retries:
-                progress.status(
-                    worker_id, f"retry {attempt}/{retries}: {last_error}"
-                )
-                time.sleep(min(2 ** (attempt - 1), 10))
-
-        failures = [
-            DownloadFailure(item.remote_path, last_error) for item in jobs
-        ]
-        for item in jobs:
-            progress.failed(worker_id, item.local_path, last_error)
-        return failures
-    finally:
-        if temporary_batch is not None:
-            temporary_batch.unlink(missing_ok=True)
+            if error is None:
+                progress.completed(worker_id, item.local_path)
+                break
+            if stop.is_set():
+                return []
+            if attempt == retries:
+                stop.set()
+                progress.failed(worker_id, item.local_path, error)
+                return [DownloadFailure(item.remote_path, error)]
+            progress.status(
+                worker_id,
+                f"{item.local_path.name}: {error}; retry {attempt + 1}/{retries} "
+                "in 120 seconds",
+            )
+            if stop.wait(120):
+                return []
+    return []
 
 
 class Progress:
@@ -183,7 +232,7 @@ class Progress:
 
     def status(self, worker_id: int, message: str) -> None:
         with self.lock:
-            print(f"[worker {worker_id}] {message}", file=sys.stderr)
+            print(f"[worker {worker_id}] {message}", file=sys.stderr, flush=True)
 
     def completed(self, worker_id: int, path: Path) -> None:
         with self.lock:
@@ -192,6 +241,7 @@ class Progress:
                 f"[worker {worker_id}] downloaded "
                 f"({self.completed_count}/{self.total}) {path.name}",
                 file=sys.stderr,
+                flush=True,
             )
 
     def failed(self, worker_id: int, path: Path, message: str) -> None:
@@ -200,6 +250,7 @@ class Progress:
             print(
                 f"[worker {worker_id}] FAILED {path.name}: {message}",
                 file=sys.stderr,
+                flush=True,
             )
 
 
@@ -207,7 +258,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Download G-Portal files from an SFTP get-command list using "
-            "multiple persistent connections."
+            "parallel SFTP connections."
         )
     )
     parser.add_argument(
@@ -248,7 +299,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         help="parallel SFTP connections (default: 2)",
     )
-    parser.add_argument("--timeout", type=int, default=60)
+    parser.add_argument(
+        "--timeout", type=int, default=60,
+        help="connection and download inactivity timeout in seconds (default: 60)",
+    )
     parser.add_argument(
         "--sftp-command",
         default="sftp",
@@ -257,8 +311,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--retries",
         type=int,
-        default=2,
-        help="retries per file after a connection or transfer error (default: 2)",
+        default=5,
+        help="retries per file after a connection or transfer error (default: 5)",
     )
     parser.add_argument(
         "--dry-run",
@@ -293,7 +347,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     skipped = len(items) - len(pending)
     print(
         f"Batch contains {len(items)} unique files; "
-        f"{skipped} already present, {len(pending)} pending."
+        f"{skipped} already present, {len(pending)} pending.",
+        flush=True,
     )
 
     if not pending:
@@ -307,8 +362,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     args.destination.mkdir(parents=True, exist_ok=True)
     worker_count = min(args.workers, len(pending))
-    jobs = [pending[index::worker_count] for index in range(worker_count)]
+    jobs: "queue.Queue[DownloadItem]" = queue.Queue()
+    for item in pending:
+        jobs.put(item)
     progress = Progress(len(pending))
+    stop = threading.Event()
     started_at = time.monotonic()
 
     with ThreadPoolExecutor(max_workers=worker_count) as executor:
@@ -316,7 +374,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             executor.submit(
                 download_worker,
                 worker_id,
-                jobs[worker_id - 1],
+                jobs,
                 args.host,
                 args.port,
                 args.username,
@@ -325,6 +383,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 args.retries,
                 args.sftp_command,
                 progress,
+                stop,
             )
             for worker_id in range(1, worker_count + 1)
         ]

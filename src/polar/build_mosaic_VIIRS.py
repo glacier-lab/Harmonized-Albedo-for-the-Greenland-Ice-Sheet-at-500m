@@ -3,6 +3,7 @@ Build daily mosaics of VIIRS albedo images over the Arctic or Antarctica.
 
 This script processes VIIRS albedo data in HDF5 format and creates daily
 mosaics on the selected ice mask grid: EPSG:3413 or EPSG:3031.
+Supported products are VNP43MA3, VJ143MA3, and VJ243MA3.
 
 Key operations:
 - Reads VIIRS albedo from HDF5 files
@@ -247,7 +248,7 @@ def main():
                         help="Root containing product subfolders.")
     parser.add_argument("--output-root", default="/data_3/shunan_2/AU/hsa500m/VIIRS_mosaics",
                         help="Output root; the product subfolder is created.")
-    parser.add_argument("--product", default="VNP43MA3", choices=("VNP43MA3", "VJ143MA3"))
+    parser.add_argument("--product", default="VNP43MA3", choices=("VNP43MA3", "VJ143MA3", "VJ243MA3"))
     parser.add_argument("--mask-path", default=None, help="Override the region's ice mask.")
     parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--max-dates", type=int, default=None)

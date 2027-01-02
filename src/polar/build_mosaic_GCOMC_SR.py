@@ -1,5 +1,5 @@
 """
-Build daily mosaics of GCOM-C surface reflectance over the Arctic or Antarctica.
+Build daily mosaics of GCOM-C surface reflectance over the Arctic or Antarctic.
 
 This script processes GCOM-C/SGLI surface reflectance data (RSRFQ product) in HDF5
 format and creates daily mosaics on the selected ice mask grid: EPSG:3413

@@ -2,7 +2,7 @@
 Calculate daily polar blue-sky albedo from MCD43A3 or VIIRS mosaics.
 
 The two-band mosaics contain black-sky and white-sky albedo. They and the
-single-band CARRA2 diffuse fractions must share a grid and use uint16 with
+single-band CARRA2 or ERA5 diffuse fractions must share a grid and use uint16 with
 scale 0.0001 and nodata 65535. Output uses the same scale and nodata:
 
     blue_sky = (1 - diffuse_fraction) * black_sky + diffuse_fraction * white_sky
@@ -115,7 +115,9 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sensor", required=True, choices=SENSORS)
     parser.add_argument("--albedo-dir", required=True, help="Directory containing mosaics for the chosen sensor.")
-    parser.add_argument("--diffuse-dir", required=True, help="Directory containing CARRA2 diffuse fractions.")
+    parser.add_argument("--diffuse-dir", required=True, help="Directory containing diffuse fractions.")
+    parser.add_argument("--diffuse-source", choices=("CARRA2", "ERA5"), default="CARRA2",
+                        help="Diffuse-fraction data source (default: CARRA2).")
     parser.add_argument("--output-dir", required=True, help="Directory for blue-sky albedo GeoTIFFs.")
     parser.add_argument("--workers", type=positive_int, default=1)
     parser.add_argument("--max-dates", type=positive_int, help="Process only the earliest N matched dates.")
@@ -125,7 +127,7 @@ def main():
 
     albedo_prefix, output_prefix = SENSORS[args.sensor]
     albedo = files_by_date(args.albedo_dir, albedo_prefix)
-    diffuse = files_by_date(args.diffuse_dir, "CARRA2_diffuse_fraction")
+    diffuse = files_by_date(args.diffuse_dir, f"{args.diffuse_source}_diffuse_fraction")
     dates = filter_dates(sorted(albedo.keys() & diffuse.keys()),
                          args.start_date, args.end_date)[:args.max_dates]
     print(f"Sensor: {args.sensor}; albedo files: {len(albedo)}; "
